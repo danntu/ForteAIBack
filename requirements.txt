@@ -1,5 +1,10 @@
 fastapi
 uvicorn
+sqlalchemy
+alembic
+psycopg2-binary
 pandas
 catboost
-scikit-learn
+pydantic
+python-dotenv
+asyncpg
