@@ -3,4 +3,3 @@ uvicorn
 pandas
 catboost
 scikit-learn
-shap
