@@ -100,7 +100,9 @@ def ingest_data():
         df_trans.columns = df_trans.columns.str.strip()
         df_trans['transdatetime'] = pd.to_datetime(df_trans['transdatetime'], errors='coerce')
         df_trans['amount'] = df_trans['amount'].apply(clean_currency)
-        df_trans = df_trans.dropna(subset=['transdatetime'])
+
+        df_trans['cst_dim_id'] = pd.to_numeric(df_trans['cst_dim_id'], errors='coerce')
+        df_trans = df_trans.dropna(subset=['transdatetime', 'cst_dim_id'])
 
         trans_data = []
         for _, row in df_trans.iterrows():
