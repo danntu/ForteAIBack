@@ -55,6 +55,7 @@ services:
         - "traefik.http.routers.api.entrypoints=websecure"
         - "traefik.http.routers.api.tls.certresolver=myresolver"
         - "traefik.http.services.api.loadbalancer.server.port=8000"
+        - "traefik.docker.network=traefik-public"
 
   migrate:
     image: ${DOCKER_IMAGE:-forte_api}:${DOCKER_TAG:-latest}
