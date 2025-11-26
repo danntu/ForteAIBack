@@ -31,8 +31,6 @@ services:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-secure_password}@fraud_db:5432/${DB_NAME:-fraud_db}
       PYTHONUNBUFFERED: 1
       WORKERS: 4
-    volumes:
-      - fraud_models:/app/models:ro
     networks:
       - fraud_backend
       - traefik-public
@@ -43,6 +41,7 @@ services:
         parallelism: 1
         delay: 10s
         failure_action: rollback
+        order: start-first
       rollback_config:
         parallelism: 1
         delay: 10s
@@ -80,7 +79,6 @@ services:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-secure_password}@fraud_db:5432/${DB_NAME:-fraud_db}
     volumes:
       - ./data:/app/data:ro
-      - fraud_models:/app/models:rw
     networks:
       - fraud_backend
     deploy:
@@ -99,4 +97,3 @@ networks:
 
 volumes:
   fraud_db_data:
-  fraud_models:
