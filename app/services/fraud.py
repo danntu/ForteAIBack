@@ -1,6 +1,6 @@
 import pandas as pd
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import text, desc
 from datetime import datetime, timedelta
 from app.db.models import UserProfile, Transaction
 from app.ml.engine import ml_engine
@@ -9,7 +9,10 @@ from app.ml.engine import ml_engine
 def process_transaction(db: Session, tx_data):
     current_time = pd.to_datetime(tx_data.transdatetime)
 
-    profile = db.query(UserProfile).filter(UserProfile.cst_dim_id == tx_data.cst_dim_id).first()
+    profile = db.query(UserProfile) \
+        .filter(UserProfile.cst_dim_id == tx_data.cst_dim_id) \
+        .order_by(desc(UserProfile.updated_at)) \
+        .first()
 
     if not profile:
         profile_dict = {col: 0 for col in ml_engine.model_s1.feature_names_}
@@ -54,7 +57,8 @@ def process_transaction(db: Session, tx_data):
         cst_dim_id=tx_data.cst_dim_id,
         amount=tx_data.amount,
         transdatetime=current_time,
-        direction=tx_data.direction
+        direction=tx_data.direction,
+        target=None
     )
     db.add(new_tx)
     db.commit()

@@ -22,6 +22,16 @@ def clean_currency(x):
         return 0.0
 
 
+def clean_target(x):
+    """Превращает target в 0 или 1, обрабатывая мусор"""
+    if pd.isna(x): return None
+    try:
+        val = int(float(str(x).replace(',', '.')))
+        return val if val in [0, 1] else 0
+    except:
+        return 0
+
+
 def smart_read(filepath):
     encodings = ['cp1251', 'utf-8', 'latin1']
     separators = [';', ',']
@@ -30,6 +40,7 @@ def smart_read(filepath):
             try:
                 df = pd.read_csv(filepath, sep=sep, encoding=enc, header=1, nrows=5)
                 if len(df.columns) > 1:
+                    print(f"Reading {filepath} with enc={enc}, sep='{sep}'")
                     return pd.read_csv(filepath, sep=sep, encoding=enc, header=1)
             except:
                 continue
@@ -41,7 +52,7 @@ def ingest_data():
     Session = sessionmaker(bind=engine)
     session = Session()
 
-    print("Start Ingesting User Profiles")
+    print("--- Start Ingesting User Profiles (FULL HISTORY) ---")
     df_feats = smart_read(FILE_FEATS)
     if df_feats is not None:
         df_feats.columns = df_feats.columns.str.strip()
@@ -61,12 +72,15 @@ def ingest_data():
             if col in df_feats.columns:
                 df_feats[col] = df_feats[col].apply(clean_currency)
 
-        df_feats['transdate'] = pd.to_datetime(df_feats['transdate'], errors='coerce')
-        df_feats = df_feats.dropna(subset=['transdate']).sort_values('transdate')
-        df_latest = df_feats.groupby('cst_dim_id').tail(1)
+        if 'transdate' in df_feats.columns:
+            df_feats['transdate'] = pd.to_datetime(df_feats['transdate'], errors='coerce')
+
+        df_feats = df_feats.dropna(subset=['transdate'])
+
+        print(f"Loading {len(df_feats)} profile records...")
 
         profiles_data = []
-        for _, row in df_latest.iterrows():
+        for _, row in df_feats.iterrows():
             profiles_data.append(UserProfile(
                 cst_dim_id=int(row['cst_dim_id']),
                 monthly_os_changes=row.get('monthly_os_changes', 0),
@@ -92,14 +106,19 @@ def ingest_data():
         session.query(UserProfile).delete()
         session.bulk_save_objects(profiles_data)
         session.commit()
-        print(f"Inserted {len(profiles_data)} profiles.")
+        print(f"✅ Inserted {len(profiles_data)} profiles.")
 
-    print("Start Ingesting Transactions")
+    print("--- Start Ingesting Transactions (With TARGET) ---")
     df_trans = smart_read(FILE_TRANS)
     if df_trans is not None:
         df_trans.columns = df_trans.columns.str.strip()
         df_trans['transdatetime'] = pd.to_datetime(df_trans['transdatetime'], errors='coerce')
         df_trans['amount'] = df_trans['amount'].apply(clean_currency)
+
+        if 'target' in df_trans.columns:
+            df_trans['target'] = df_trans['target'].apply(clean_target)
+        else:
+            df_trans['target'] = None
 
         df_trans['cst_dim_id'] = pd.to_numeric(df_trans['cst_dim_id'], errors='coerce')
         df_trans = df_trans.dropna(subset=['transdatetime', 'cst_dim_id'])
@@ -111,13 +130,14 @@ def ingest_data():
                 amount=float(row['amount']),
                 transdatetime=row['transdatetime'],
                 direction=str(row.get('direction', 'Unknown')),
-                docno=str(row.get('docno', ''))
+                docno=str(row.get('docno', '')),
+                target=row['target']  # Записываем таргет
             ))
 
         session.query(Transaction).delete()
         session.bulk_save_objects(trans_data)
         session.commit()
-        print(f"Inserted {len(trans_data)} transactions.")
+        print(f"✅ Inserted {len(trans_data)} transactions.")
 
     session.close()
 

@@ -1,10 +1,12 @@
 from sqlalchemy import Column, Integer, String, Float, DateTime, BigInteger, Index
 from app.db.base import Base
 
+
 class UserProfile(Base):
     __tablename__ = "user_profiles"
 
-    cst_dim_id = Column(BigInteger, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True, index=True)
+    cst_dim_id = Column(BigInteger, index=True)
     monthly_os_changes = Column(Float, default=0.0)
     monthly_phone_model_changes = Column(Float, default=0.0)
     last_phone_model_categorical = Column(String, default="Unknown")
@@ -22,7 +24,7 @@ class UserProfile(Base):
     burstiness_login_interval = Column(Float, default=0.0)
     fano_factor_login_interval = Column(Float, default=0.0)
     zscore_avg_login_interval_7d = Column(Float, default=0.0)
-    updated_at = Column(DateTime)
+    updated_at = Column(DateTime, index=True)
 
 class Transaction(Base):
     __tablename__ = "transactions"
@@ -33,6 +35,7 @@ class Transaction(Base):
     transdatetime = Column(DateTime, index=True)
     direction = Column(String)
     docno = Column(String, nullable=True)
+    target = Column(Integer, nullable=True)
 
     __table_args__ = (
         Index('idx_cst_time', 'cst_dim_id', 'transdatetime'),
