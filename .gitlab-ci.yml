@@ -35,7 +35,6 @@ deploy_staging:
     - ssh-keyscan -H $STAGING_HOST >> ~/.ssh/known_hosts
 
     - ssh $STAGING_USER@$STAGING_HOST "mkdir -p /home/$STAGING_USER/infra"
-
     - scp docker-compose.prod.yml $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/docker-compose.yml
     - scp -r data $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/
 
@@ -57,7 +56,7 @@ deploy_staging:
         docker run --rm \
           --network forte_fraud_backend \
           -v /home/$STAGING_USER/infra/data:/app/data \
-          -e DATABASE_URL=postgresql://postgres:$DB_PASSWORD@fraud_db:5432/fraud_db \
+          -e DATABASE_URL=postgresql://postgres:$DB_PASSWORD@forte_fraud_db:5432/fraud_db \
           $DOCKER_IMAGE:$DOCKER_TAG \
           bash -c "alembic upgrade head && python scripts/ingest.py"
           
