@@ -6,34 +6,75 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres_password
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres_password}
       POSTGRES_DB: fraud_db
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks:
+      - forte-network
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
       timeout: 5s
       retries: 5
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.role == manager
 
   api:
-    build: .
-    command: >
-      bash -c "
-      while ! nc -z db 5432; do sleep 1; done;
-      uvicorn app.main:app --host 0.0.0.0 --port 8000
-      "
+    image: ${DOCKER_IMAGE:-forte_api}:${DOCKER_TAG:-latest}
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
     volumes:
-      - .:/app
+      - ./models:/app/models:ro
     ports:
       - "8000:8000"
     depends_on:
-      db:
-        condition: service_healthy
+      - db
     environment:
-      DATABASE_URL: postgresql://postgres:postgres_password@db:5432/fraud_db
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres_password}@db:5432/fraud_db
+    networks:
+      - forte-network
+      - traefik-public
+    deploy:
+      replicas: 3
+      update_config:
+        parallelism: 1
+        delay: 10s
+        order: start-first
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+      labels:
+        - "traefik.enable=true"
+        - "traefik.http.routers.api.rule=Host(`api.forti.fyi`)"
+        - "traefik.http.routers.api.entrypoints=websecure"
+        - "traefik.http.routers.api.tls.certresolver=myresolver"
+        - "traefik.http.services.api.loadbalancer.server.port=8000"
+
+  migrate:
+    image: ${DOCKER_IMAGE:-forte_api}:${DOCKER_TAG:-latest}
+    command: alembic upgrade head
+    environment:
+      DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres_password}@db:5432/fraud_db
+    depends_on:
+      - db
+    networks:
+      - forte-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+
+networks:
+  forte-network:
+    driver: overlay
+  traefik-public:
+    external: true
 
 volumes:
   postgres_data:
