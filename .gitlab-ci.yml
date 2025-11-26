@@ -52,20 +52,17 @@ deploy_staging:
 
     - scp docker-compose.yml $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/docker-compose.yml
 
+    - scp -r models $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/
+
     - |
       ssh $STAGING_USER@$STAGING_HOST << EOF
         cd /home/$STAGING_USER/infra
-        
-        # Логинимся в реестр
         echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
         
-        # Экспортируем переменные, которые нужны внутри docker-compose.yml
-        # (GitLab подставит их значения перед отправкой команды)
         export DOCKER_IMAGE=$DOCKER_IMAGE
         export DOCKER_TAG=$DOCKER_TAG
         export DB_PASSWORD=$DB_PASSWORD
         
-        # Обновляем сервис или создаем стек
         docker service update --image $DOCKER_IMAGE:$DOCKER_TAG forte_api || \
         docker stack deploy -c docker-compose.yml forte --with-registry-auth
       EOF
