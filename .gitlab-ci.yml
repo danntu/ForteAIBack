@@ -27,6 +27,7 @@ build:
 test:
   stage: test
   image: python:3.9
+  before_script: []
   script:
     - pip install -r requirements.txt
     - python -m pytest tests/ || true
