@@ -18,22 +18,21 @@ services:
         constraints:
           - node.role == manager
       resources:
-        reservations:
-          cpus: '0.25'
-          memory: 256M
+        limits:
+          memory: 2G
 
   fraud_api:
     image: ${IMAGE_TAG:-registry.gitlab.com/forti/fraud-api:latest}
     environment:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-secure_password}@fraud_db:5432/${DB_NAME:-fraud_db}
       PYTHONUNBUFFERED: 1
-      WORKERS: 2
+      WORKERS: 4
     networks:
       - fraud_backend
       - traefik-public
     deploy:
       mode: replicated
-      replicas: 1
+      replicas: 2
       update_config:
         parallelism: 1
         delay: 10s
@@ -48,10 +47,7 @@ services:
         max_attempts: 3
       resources:
         limits:
-          memory: 2G
-        reservations:
-          cpus: '0.25'
-          memory: 512M
+          memory: 3G
       labels:
         - traefik.enable=true
         - traefik.http.routers.fraud-api.rule=Host(`api.forti.fyi`)
@@ -60,30 +56,13 @@ services:
         - traefik.http.services.fraud-api.loadbalancer.server.port=8000
         - traefik.http.services.fraud-api.loadbalancer.healthcheck.path=/health
         - traefik.http.services.fraud-api.loadbalancer.healthcheck.interval=10s
-        - traefik.http.services.fraud-api.loadbalancer.healthcheck.timeout=3s
+        - traefik.http.services.fraud-api.loadbalancer.healthcheck.timeout=5s
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s
       timeout: 10s
-      retries: 5
-      start_period: 90s
-
-  fraud_migrator:
-    image: ${IMAGE_TAG:-registry.gitlab.com/forti/fraud-api:latest}
-    command: bash -c "alembic upgrade head && python scripts/ingest.py"
-    environment:
-      DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-secure_password}@fraud_db:5432/${DB_NAME:-fraud_db}
-    volumes:
-      - ./data:/app/data:ro
-    networks:
-      - fraud_backend
-    deploy:
-      mode: replicated
-      replicas: 1
-      restart_policy:
-        condition: on-failure
-        delay: 10s
-        max_attempts: 5
+      retries: 3
+      start_period: 60s
 
 networks:
   fraud_backend:

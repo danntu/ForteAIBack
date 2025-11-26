@@ -37,7 +37,6 @@ deploy_staging:
     - ssh $STAGING_USER@$STAGING_HOST "mkdir -p /home/$STAGING_USER/infra"
 
     - scp docker-compose.prod.yml $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/docker-compose.yml
-
     - scp -r data $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/
 
     - |
@@ -51,7 +50,17 @@ deploy_staging:
         
         docker stack deploy -c docker-compose.yml forte --with-registry-auth --prune
         
-        docker service update --force forte_fraud_migrator
+        echo "Waiting for stack to stabilize..."
+        sleep 10
+        
+        echo "Starting Migration and Ingestion..."
+        docker run --rm \
+          --network forte_fraud_backend \
+          -v /home/$STAGING_USER/infra/data:/app/data \
+          -e DATABASE_URL=postgresql://postgres:$DB_PASSWORD@fraud_db:5432/fraud_db \
+          $DOCKER_IMAGE:$DOCKER_TAG \
+          bash -c "alembic upgrade head && python scripts/ingest.py"
+          
       EOF
   environment:
     name: staging
