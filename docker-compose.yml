@@ -58,7 +58,7 @@ services:
         - "traefik.docker.network=traefik-public"
 
   migrate:
-    image: ${DOCKER_IMAGE:-forte_api}:${DOCKER_TAG:-latest}
+    image: ${DOCKER_IMAGE:-forte_migrate}:${DOCKER_TAG:-latest}
     command: alembic upgrade head
     environment:
       DATABASE_URL: postgresql://postgres:${DB_PASSWORD:-postgres_password}@db:5432/fraud_db
