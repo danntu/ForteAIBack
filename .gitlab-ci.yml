@@ -51,7 +51,7 @@ deploy_staging:
         docker stack deploy -c docker-compose.yml forte --with-registry-auth --prune
         
         echo "Waiting for stack to stabilize..."
-        sleep 10
+        sleep 15
         
         echo "Starting Migration and Ingestion..."
         docker run --rm \

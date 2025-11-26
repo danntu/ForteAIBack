@@ -20,6 +20,9 @@ services:
       resources:
         limits:
           memory: 2G
+        reservations:
+          cpus: '0.25'
+          memory: 512M
 
   fraud_api:
     image: ${IMAGE_TAG:-registry.gitlab.com/forti/fraud-api:latest}
@@ -48,6 +51,9 @@ services:
       resources:
         limits:
           memory: 3G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
       labels:
         - traefik.enable=true
         - traefik.http.routers.fraud-api.rule=Host(`api.forti.fyi`)
@@ -67,6 +73,7 @@ services:
 networks:
   fraud_backend:
     driver: overlay
+    attachable: true
   traefik-public:
     external: true
 
