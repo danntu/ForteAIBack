@@ -29,7 +29,7 @@ services:
     environment:
       DATABASE_URL: postgresql://${DB_USER:-postgres}:${DB_PASSWORD:-secure_password}@fraud_db:5432/${DB_NAME:-fraud_db}
       PYTHONUNBUFFERED: 1
-      WORKERS: 4
+      WORKERS: 1
     networks:
       - fraud_backend
       - traefik-public
@@ -53,22 +53,26 @@ services:
           memory: 3G
         reservations:
           cpus: '0.5'
-          memory: 512M
+          memory: 1G
       labels:
         - traefik.enable=true
         - traefik.http.routers.fraud-api.rule=Host(`api.forti.fyi`)
         - traefik.http.routers.fraud-api.entrypoints=websecure
         - traefik.http.routers.fraud-api.tls.certresolver=myresolver
+
+        - traefik.http.middlewares.fraud-retry.retry.attempts=3
+        - traefik.http.routers.fraud-api.middlewares=fraud-retry
+
         - traefik.http.services.fraud-api.loadbalancer.server.port=8000
         - traefik.http.services.fraud-api.loadbalancer.healthcheck.path=/health
-        - traefik.http.services.fraud-api.loadbalancer.healthcheck.interval=10s
-        - traefik.http.services.fraud-api.loadbalancer.healthcheck.timeout=5s
+        - traefik.http.services.fraud-api.loadbalancer.healthcheck.interval=5s
+        - traefik.http.services.fraud-api.loadbalancer.healthcheck.timeout=3s
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
-      interval: 30s
-      timeout: 10s
+      interval: 10s
+      timeout: 5s
       retries: 3
-      start_period: 60s
+      start_period: 30s
 
 networks:
   fraud_backend:
