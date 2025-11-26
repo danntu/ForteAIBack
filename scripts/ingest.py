@@ -26,7 +26,7 @@ def clean_target(x):
     """Превращает target в 0 или 1, обрабатывая мусор"""
     if pd.isna(x): return None
     try:
-        val = int(float(str(x).replace(',', '.')))
+        val = int(float(str(x).replace(',', '.').strip()))
         return val if val in [0, 1] else 0
     except:
         return 0
@@ -57,6 +57,15 @@ def ingest_data():
     if df_feats is not None:
         df_feats.columns = df_feats.columns.str.strip()
 
+        df_feats['cst_dim_id'] = pd.to_numeric(df_feats['cst_dim_id'], errors='coerce')
+
+        if 'transdate' in df_feats.columns:
+            df_feats['transdate'] = pd.to_datetime(df_feats['transdate'], errors='coerce')
+
+        initial_len = len(df_feats)
+        df_feats = df_feats.dropna(subset=['cst_dim_id', 'transdate'])
+        print(f"Dropped {initial_len - len(df_feats)} rows with missing ID/Date.")
+
         numeric_cols = [
             'monthly_os_changes', 'monthly_phone_model_changes',
             'logins_last_7_days', 'logins_last_30_days',
@@ -72,17 +81,12 @@ def ingest_data():
             if col in df_feats.columns:
                 df_feats[col] = df_feats[col].apply(clean_currency)
 
-        if 'transdate' in df_feats.columns:
-            df_feats['transdate'] = pd.to_datetime(df_feats['transdate'], errors='coerce')
-
-        df_feats = df_feats.dropna(subset=['transdate'])
-
         print(f"Loading {len(df_feats)} profile records...")
 
         profiles_data = []
         for _, row in df_feats.iterrows():
             profiles_data.append(UserProfile(
-                cst_dim_id=int(row['cst_dim_id']),
+                cst_dim_id=int(row['cst_dim_id']),  # Теперь это безопасно
                 monthly_os_changes=row.get('monthly_os_changes', 0),
                 monthly_phone_model_changes=row.get('monthly_phone_model_changes', 0),
                 last_phone_model_categorical=str(row.get('last_phone_model_categorical', 'Unknown')),
@@ -112,6 +116,9 @@ def ingest_data():
     df_trans = smart_read(FILE_TRANS)
     if df_trans is not None:
         df_trans.columns = df_trans.columns.str.strip()
+
+        df_trans['cst_dim_id'] = pd.to_numeric(df_trans['cst_dim_id'], errors='coerce')
+
         df_trans['transdatetime'] = pd.to_datetime(df_trans['transdatetime'], errors='coerce')
         df_trans['amount'] = df_trans['amount'].apply(clean_currency)
 
@@ -120,7 +127,6 @@ def ingest_data():
         else:
             df_trans['target'] = None
 
-        df_trans['cst_dim_id'] = pd.to_numeric(df_trans['cst_dim_id'], errors='coerce')
         df_trans = df_trans.dropna(subset=['transdatetime', 'cst_dim_id'])
 
         trans_data = []
@@ -131,7 +137,7 @@ def ingest_data():
                 transdatetime=row['transdatetime'],
                 direction=str(row.get('direction', 'Unknown')),
                 docno=str(row.get('docno', '')),
-                target=row['target']  # Записываем таргет
+                target=row['target']
             ))
 
         session.query(Transaction).delete()
