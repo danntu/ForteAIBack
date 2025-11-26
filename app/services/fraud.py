@@ -1,7 +1,7 @@
 import pandas as pd
 from sqlalchemy.orm import Session
 from sqlalchemy import text, desc
-from datetime import datetime, timedelta
+from datetime import timedelta
 from app.db.models import UserProfile, Transaction
 from app.ml.engine import ml_engine
 
@@ -15,7 +15,7 @@ def process_transaction(db: Session, tx_data):
         .first()
 
     if not profile:
-        profile_dict = {col: 0 for col in ml_engine.model_s1.feature_names_}
+        profile_dict = {col: 0 for col in ml_engine.model_s1.feature_names_ if col not in ['amount', 'direction']}
         profile_dict['last_phone_model_categorical'] = "Unknown"
         profile_dict['last_os_categorical'] = "Unknown"
     else:
@@ -23,42 +23,78 @@ def process_transaction(db: Session, tx_data):
         if '_sa_instance_state' in profile_dict:
             del profile_dict['_sa_instance_state']
 
-    time_limit = current_time - timedelta(minutes=10)
-    query = text("""
+    time_limit_10m = current_time - timedelta(minutes=10)
+
+    query_10m = text("""
         SELECT COALESCE(SUM(amount), 0), COUNT(*) 
         FROM transactions 
-        WHERE cst_dim_id = :uid AND transdatetime >= :lim
+        WHERE cst_dim_id = :uid AND transdatetime >= :lim AND transdatetime <= :cur
     """)
-    res = db.execute(query, {"uid": tx_data.cst_dim_id, "lim": time_limit}).fetchone()
-    amt_10m, cnt_10m = res
+    res_10m = db.execute(query_10m, {
+        "uid": tx_data.cst_dim_id,
+        "lim": time_limit_10m,
+        "cur": current_time
+    }).fetchone()
+
+    hist_amt_10m, hist_cnt_10m = res_10m
+
+    amount_last_10m = float(hist_amt_10m) + tx_data.amount
+    count_last_10m = float(hist_cnt_10m) + 1
+
+    start_of_day = current_time.normalize()
+
+    query_daily = text("""
+        SELECT COALESCE(SUM(amount), 0), COUNT(*) 
+        FROM transactions 
+        WHERE cst_dim_id = :uid AND transdatetime >= :start_day AND transdatetime <= :cur
+    """)
+    res_daily = db.execute(query_daily, {
+        "uid": tx_data.cst_dim_id,
+        "start_day": start_of_day,
+        "cur": current_time
+    }).fetchone()
+
+    hist_daily_sum, hist_daily_cnt = res_daily
+
+    daily_amount_sum = float(hist_daily_sum) + tx_data.amount
+    daily_trans_count = float(hist_daily_cnt) + 1
+    daily_avg_amount = daily_amount_sum / daily_trans_count
 
     features = profile_dict.copy()
+
     features['amount'] = tx_data.amount
-    features['amount_last_10m'] = float(amt_10m)
-    features['count_last_10m'] = float(cnt_10m)
+    features['direction'] = tx_data.direction
+    features['transdate_dt'] = start_of_day
     features['hour'] = current_time.hour
     features['day_of_week'] = current_time.dayofweek
-    features['transdate_dt'] = current_time.normalize()
 
-    features['daily_amount_sum'] = features.get('daily_amount_sum', 0) + tx_data.amount
-    features['daily_trans_count'] = features.get('daily_trans_count', 0) + 1
-    if features['daily_trans_count'] > 0:
-        features['daily_avg_amount'] = features['daily_amount_sum'] / features['daily_trans_count']
-
-    features['direction'] = tx_data.direction
-    features['last_phone_model_categorical'] = tx_data.last_phone_model_categorical
-    features['last_os_categorical'] = tx_data.last_os_categorical
+    features['amount_last_10m'] = amount_last_10m
+    features['count_last_10m'] = count_last_10m
+    features['daily_amount_sum'] = daily_amount_sum
+    features['daily_trans_count'] = daily_trans_count
+    features['daily_avg_amount'] = daily_avg_amount
 
     df_input = pd.DataFrame([features])
 
     status, score = ml_engine.predict(df_input)
+
+    # GREEN -> 0 (Legit)
+    # RED -> 1 (Fraud)
+    # YELLOW -> None (Unknown / Manual Review)
+
+    final_target = None
+    if status == "GREEN":
+        final_target = 0
+    elif status == "RED":
+        final_target = 1
 
     new_tx = Transaction(
         cst_dim_id=tx_data.cst_dim_id,
         amount=tx_data.amount,
         transdatetime=current_time,
         direction=tx_data.direction,
-        target=None
+        docno=f"api_{int(current_time.timestamp())}",
+        target=final_target
     )
     db.add(new_tx)
     db.commit()
