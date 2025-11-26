@@ -54,8 +54,8 @@ services:
           cpus: '2'
           memory: 2G
         reservations:
-          cpus: '1'
-          memory: 1G
+          cpus: '0.25'
+          memory: 256M
       labels:
         - traefik.enable=true
         - traefik.http.routers.fraud-api.rule=Host(`api.forti.fyi`)
@@ -70,7 +70,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 40s
+      start_period: 80s
 
   fraud_migrator:
     image: ${IMAGE_TAG:-registry.gitlab.com/forti/fraud-api:latest}
@@ -88,6 +88,13 @@ services:
         condition: on-failure
         delay: 5s
         max_attempts: 3
+      resources:
+        limits:
+          cpus: '1'
+          memory: 1G
+        reservations:
+          cpus: '0.25'
+          memory: 256M
 
 networks:
   fraud_backend:
