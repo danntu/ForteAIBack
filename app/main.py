@@ -83,14 +83,21 @@ async def simulate_transactions():
         user_ids = [u[0] for u in users]
 
         while simulation_running:
-            processing_count = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSING").scalar()
-            new_count = db.query(func.count(Transaction.id)).filter(Transaction.state == "NEW").scalar()
+            sim_processing_count = db.query(func.count(Transaction.id)).filter(
+                Transaction.state == "PROCESSING",
+                Transaction.docno.like("sim_%")
+            ).scalar()
+
+            sim_new_count = db.query(func.count(Transaction.id)).filter(
+                Transaction.state == "NEW",
+                Transaction.docno.like("sim_%")
+            ).scalar()
 
             target_processing = random.randint(5, 10)
             target_new = int(target_processing * 1.5 * random.uniform(0.9, 1.1))
 
-            if new_count < target_new:
-                to_create = target_new - new_count
+            if sim_new_count < target_new:
+                to_create = target_new - sim_new_count
                 for _ in range(to_create):
                     user_id = random.choice(user_ids)
                     amount = random.uniform(100, 50000)
@@ -106,14 +113,20 @@ async def simulate_transactions():
                     db.add(tx)
                 db.commit()
 
-            if processing_count < target_processing:
-                to_move = target_processing - processing_count
-                new_txs = db.query(Transaction).filter(Transaction.state == "NEW").limit(to_move).all()
+            if sim_processing_count < target_processing:
+                to_move = target_processing - sim_processing_count
+                new_txs = db.query(Transaction).filter(
+                    Transaction.state == "NEW",
+                    Transaction.docno.like("sim_%")
+                ).limit(to_move).all()
                 for tx in new_txs:
                     tx.state = "PROCESSING"
                 db.commit()
 
-            processing_txs = db.query(Transaction).filter(Transaction.state == "PROCESSING").limit(3).all()
+            processing_txs = db.query(Transaction).filter(
+                Transaction.state == "PROCESSING",
+                Transaction.docno.like("sim_%")
+            ).limit(3).all()
             for tx in processing_txs:
                 status = random.choices(["GREEN", "YELLOW", "RED"], weights=[0.7, 0.2, 0.1])[0]
                 if status == "GREEN":
@@ -126,12 +139,19 @@ async def simulate_transactions():
                     tx.state = "YELLOW"
             db.commit()
 
-            processed_count = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSED").scalar()
-            if processed_count > 1000:
-                oldest_processed = db.query(Transaction).filter(
-                    Transaction.state == "PROCESSED"
-                ).order_by(Transaction.transdatetime.asc()).limit(processed_count - 5000).all()
-                for tx in oldest_processed:
+            sim_processed_count = db.query(func.count(Transaction.id)).filter(
+                Transaction.state == "PROCESSED",
+                Transaction.docno.like("sim_%")
+            ).scalar()
+
+            if sim_processed_count > 1000:
+                to_delete_count = sim_processed_count - 1000
+                oldest_sim_processed = db.query(Transaction).filter(
+                    Transaction.state == "PROCESSED",
+                    Transaction.docno.like("sim_%")
+                ).order_by(Transaction.transdatetime.asc()).limit(to_delete_count).all()
+
+                for tx in oldest_sim_processed:
                     db.delete(tx)
                 db.commit()
 
