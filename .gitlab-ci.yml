@@ -1,69 +1,53 @@
 stages:
-  - build
   - deploy
 
 variables:
-  DOCKER_IMAGE: $CI_REGISTRY/forte-api
-  DOCKER_TAG: $CI_COMMIT_SHORT_SHA
+  REGISTRY_HOST: registry.forti.fyi
+  IMAGE_NAME: registry.forti.fyi/forte-api:latest
 
-before_script:
-  - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
-
-build:
-  stage: build
-  image: docker:24
-  services:
-    - docker:24-dind
-  script:
-    - docker build -t $DOCKER_IMAGE:$DOCKER_TAG .
-    - docker tag $DOCKER_IMAGE:$DOCKER_TAG $DOCKER_IMAGE:latest
-    - docker push $DOCKER_IMAGE:$DOCKER_TAG
-    - docker push $DOCKER_IMAGE:latest
-  only:
-    - main
-    - develop
-
-deploy_staging:
+deploy_production:
   stage: deploy
   image: alpine:latest
-  before_script: []
-  script:
-    - apk add --no-cache openssh-client bash
+  before_script:
+    - apk add --no-cache openssh-client bash git
     - eval $(ssh-agent -s)
     - echo "$STAGING_SSH_KEY" | ssh-add -
     - mkdir -p ~/.ssh
     - ssh-keyscan -H $STAGING_HOST >> ~/.ssh/known_hosts
-
-    - ssh $STAGING_USER@$STAGING_HOST "mkdir -p /home/$STAGING_USER/infra"
-
-    - scp docker-compose.prod.yml $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/docker-compose.yml
-    - scp -r data $STAGING_USER@$STAGING_HOST:/home/$STAGING_USER/infra/
+  script:
+    - echo "🚀 Connecting to server to build and deploy..."
 
     - |
       ssh $STAGING_USER@$STAGING_HOST << EOF
-        cd /home/$STAGING_USER/infra
-        echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY       
-        export DOCKER_IMAGE=$DOCKER_IMAGE
-        export DOCKER_TAG=$DOCKER_TAG
-        export IMAGE_TAG=$DOCKER_IMAGE:$DOCKER_TAG
-        export DB_PASSWORD=$DB_PASSWORD
+        set -e
         
+        mkdir -p /home/$STAGING_USER/app_source
+        cd /home/$STAGING_USER/app_source
+        
+        if [ -d ".git" ]; then
+          git fetch --all
+          git reset --hard origin/main
+        else
+          git clone $CI_REPOSITORY_URL .
+          git checkout main
+        fi
+
+        echo "$REGISTRY_PASSWORD" | docker login $REGISTRY_HOST -u "$REGISTRY_USER" --password-stdin
+
+        echo "🏗️ Building Docker Image..."
+        docker build -t $IMAGE_NAME .
+
+        docker push $IMAGE_NAME
+
+        echo "DB_PASSWORD=$DB_PASSWORD" > .env
+        echo "DOCKER_IMAGE=$IMAGE_NAME" >> .env
+
+        echo "🚀 Deploying stack..."
         docker stack deploy -c docker-compose.yml forte --with-registry-auth --prune
-        
-        echo "Waiting for stack to stabilize..."
-        sleep 30
-        
-        echo "Starting Migration and Ingestion..."
-        docker run --rm \
-          --network forte_fraud_backend \
-          -v /home/$STAGING_USER/infra/data:/app/data \
-          -e DATABASE_URL=postgresql://postgres:$DB_PASSWORD@tasks.forte_fraud_db:5432/fraud_db \
-          $DOCKER_IMAGE:$DOCKER_TAG \
-          bash -c "alembic upgrade head && python scripts/ingest.py"
-          
+
+        docker service update --image $IMAGE_NAME --force forte_api
+
+        echo "✅ Deployment complete!"
       EOF
-  environment:
-    name: staging
-    url: https://staging.forti.fyi
   only:
-    - develop
+    - main
