@@ -201,17 +201,92 @@ def extended_analytics(db: Session = Depends(get_db)):
         Transaction.transdatetime >= last_7d
     ).order_by(Transaction.amount.desc()).limit(10).all()
 
-    avg_response_time = 0.003
+    metrics_path = "models/metrics.json"
+    business_path = "models/business_kpis.json"
+
+    metrics_data = None
+    business_data = None
+
+    if os.path.exists(metrics_path):
+        try:
+            with open(metrics_path, "r") as f:
+                metrics_data = json.load(f)
+        except Exception:
+            metrics_data = None
+
+    if os.path.exists(business_path):
+        try:
+            with open(business_path, "r") as f:
+                business_data = json.load(f)
+        except Exception:
+            business_data = None
+
+    avg_response_time_ms = 0.0
+    model_accuracy = None
+    false_positive_rate = None
+    detection_rate = None
+    average_confidence = None
+    model_version = "1.0.0"
+    last_training = None
+
+    if metrics_data is not None:
+        test = metrics_data.get("test", {})
+        tn = float(test.get("tn", 0) or 0)
+        fp = float(test.get("fp", 0) or 0)
+        fn = float(test.get("fn", 0) or 0)
+        tp = float(test.get("tp", 0) or 0)
+        total = tn + fp + fn + tp
+        if total > 0:
+            model_accuracy = (tn + tp) / total
+        if (tn + fp) > 0:
+            false_positive_rate = fp / (tn + fp)
+        detection_rate = float(test.get("recall", 0.0) or 0.0)
+        average_confidence = float(test.get("roc_auc", 0.0) or 0.0)
+        avg_response_time_ms = float(test.get("inference_time_per_sample_ms", 0.0) or 0.0)
+        if "model_version" in metrics_data:
+            model_version = str(metrics_data.get("model_version"))
+        try:
+            ts = os.path.getmtime(metrics_path)
+            last_training = datetime.utcfromtimestamp(ts).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            last_training = None
+
+    transactions_analyzed_total = db.query(func.count(Transaction.id)).scalar()
 
     threat_level = "LOW"
+    fraud_rate_24h = 0.0
     if fraud_24h > 0 and total_24h > 0:
-        fraud_rate_24h = fraud_24h / total_24h * 100
-        if fraud_rate_24h > 5:
+        fraud_rate_24h = fraud_24h / total_24h * 100.0
+        if fraud_rate_24h > 5.0:
             threat_level = "HIGH"
-        elif fraud_rate_24h > 2:
+        elif fraud_rate_24h > 2.0:
             threat_level = "MEDIUM"
 
     peak_hour_data = max(hourly_data, key=lambda x: x["fraud_rate"]) if hourly_data else None
+
+    recommendations = []
+    if fraud_rate_24h > 0:
+        recommendations.append(
+            f"Доля мошенничества за последние 24 часа: {fraud_rate_24h:.2f}%. При необходимости усилить ручную проверку."
+        )
+    if business_data is not None:
+        cascade = business_data.get("cascade", {})
+        blocked_legit = float(cascade.get("blocked_legit_transactions", 0) or 0)
+        total_rows = float(business_data.get("dataset", {}).get("total_rows", 0) or 0)
+        if total_rows > 0:
+            fpr_cascade = blocked_legit / (total_rows - float(cascade.get("caught_fraud_transactions", 0) or 0) or 1.0)
+            if fpr_cascade > 0.05:
+                recommendations.append(
+                    "Доля ошибочно заблокированных операций заметно выше 5%. Имеет смысл скорректировать пороги модели."
+                )
+    if metrics_data is not None:
+        thresholds = {
+            "stage1_threshold": metrics_data.get("stage1_threshold"),
+            "stage2_threshold": metrics_data.get("stage2_threshold"),
+        }
+        recommendations.append(
+            f"Текущие пороги модели: Stage1={thresholds['stage1_threshold']:.6f}, Stage2={thresholds['stage2_threshold']:.6f}."
+        )
 
     return {
         "summary": {
@@ -236,23 +311,19 @@ def extended_analytics(db: Session = Depends(get_db)):
         },
         "hourly_breakdown": hourly_data,
         "top_fraud_amounts": [float(x[0]) for x in top_fraud_amounts] if top_fraud_amounts else [],
-        "average_response_time_ms": avg_response_time,
+        "average_response_time_ms": avg_response_time_ms,
         "threat_level": threat_level,
         "peak_fraud_hour": peak_hour_data,
-        "recommendations": [
-            "Увеличена активность мошенников в вечернее время" if threat_level != "LOW" else "Система работает в штатном режиме",
-            "Рекомендуется усилить мониторинг крупных транзакций" if fraud_amount_24h > 1000000 else "Текущие настройки оптимальны",
-            "Обнаружены новые паттерны мошенничества, модель адаптируется" if fraud_24h > 10 else "Известные паттерны под контролем"
-        ],
+        "recommendations": recommendations,
         "ai_performance": {
-            "model_accuracy": 0.92,
-            "false_positive_rate": 0.0046,
-            "detection_rate": 0.909,
-            "average_confidence": 0.87,
-            "model_version": "2.1.0",
-            "last_training": "2025-11-25",
-            "transactions_analyzed_total": db.query(func.count(Transaction.id)).scalar()
-        }
+            "model_accuracy": float(model_accuracy) if model_accuracy is not None else None,
+            "false_positive_rate": float(false_positive_rate) if false_positive_rate is not None else None,
+            "detection_rate": float(detection_rate) if detection_rate is not None else None,
+            "average_confidence": float(average_confidence) if average_confidence is not None else None,
+            "model_version": model_version,
+            "last_training": last_training,
+            "transactions_analyzed_total": int(transactions_analyzed_total or 0),
+        },
     }
 
 
