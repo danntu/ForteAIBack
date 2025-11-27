@@ -14,45 +14,43 @@ deploy_production:
     - mkdir -p ~/.ssh
     - ssh-keyscan -H $STAGING_HOST >> ~/.ssh/known_hosts
   script:
-    - echo "🚀 Connecting to server $STAGING_HOST..."
-    -
+    - echo "🚀 Start deployment to $STAGING_HOST"
     - |
       ssh $STAGING_USER@$STAGING_HOST << EOF
-        set -e
-        
-        echo "📂 Preparing source code..."
-        mkdir -p /home/$STAGING_USER/app_source
-        cd /home/$STAGING_USER/app_source
-        
-        if [ -d ".git" ]; then
-          git fetch --all
-          git reset --hard origin/main
-        else
-          git clone $CI_REPOSITORY_URL .
-          git checkout main
-        fi
+      set -e
+      
+      echo "📂 Setup directories..."
+      mkdir -p /home/$STAGING_USER/app_source
+      cd /home/$STAGING_USER/app_source
+      
+      echo "⬇️ Pulling code..."
+      if [ -d ".git" ]; then
+        git fetch --all
+        git reset --hard origin/main
+      else
+        git clone $CI_REPOSITORY_URL .
+        git checkout main
+      fi
 
-        echo "🔑 Logging into Registry: $CI_REGISTRY ..."
-        echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u "$CI_REGISTRY_USER" --password-stdin
+      echo "🔑 Registry Login..."
+      echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u "$CI_REGISTRY_USER" --password-stdin
 
-        echo "🏗️ Building Image: $IMAGE_NAME ..."
-        docker build -t $IMAGE_NAME .
+      echo "🏗️ Building Image..."
+      docker build -t $IMAGE_NAME .
+      docker push $IMAGE_NAME
 
-        echo "⬆️ Pushing Image..."
-        docker push $IMAGE_NAME
+      echo "⚙️ Configuring Environment..."
+      echo "DB_PASSWORD=$DB_PASSWORD" > .env
+      echo "DOCKER_IMAGE=$IMAGE_NAME" >> .env
+      echo "DATABASE_URL=postgresql://postgres:$DB_PASSWORD@db:5432/fraud_db" >> .env
 
-        echo "⚙️ Updating Env Variables..."
-        echo "DB_PASSWORD=$DB_PASSWORD" > .env
-        echo "DOCKER_IMAGE=$IMAGE_NAME" >> .env
-        echo "DATABASE_URL=postgresql://postgres:$DB_PASSWORD@db:5432/fraud_db" >> .env
+      echo "🚀 Deploying to Swarm..."
+      docker stack deploy -c docker-compose.yml forte --with-registry-auth --prune
 
-        echo "🚀 Deploying Stack..."
-        docker stack deploy -c docker-compose.yml forte --with-registry-auth --prune
+      echo "🔄 Forcing Service Update..."
+      docker service update --image $IMAGE_NAME --force forte_api
 
-        echo "🔄 Forcing Update..."
-        docker service update --image $IMAGE_NAME --force forte_api
-
-        echo "✅ DONE!"
+      echo "✅ Deployment Success!"
       EOF
   only:
     - main
