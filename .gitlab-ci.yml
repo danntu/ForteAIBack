@@ -48,6 +48,8 @@ deploy_production:
       
       echo "DATABASE_URL=postgresql://postgres:\$ENCODED_PASS@db:5432/fraud_db" >> .env
       
+      export \$(cat .env | xargs)
+      
       echo "🚀 Deploying to Swarm..."
       docker stack deploy -c docker-compose.yml forte --with-registry-auth --prune --resolve-image always
       
