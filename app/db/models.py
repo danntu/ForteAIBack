@@ -36,8 +36,9 @@ class Transaction(Base):
     direction = Column(String)
     docno = Column(String, nullable=True)
     target = Column(Integer, nullable=True)
-    status = Column(String, default="NEW")
+    state = Column(String, default="NEW", index=True)
 
     __table_args__ = (
         Index('idx_cst_time', 'cst_dim_id', 'transdatetime'),
+        Index('idx_state', 'state'),
     )

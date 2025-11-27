@@ -81,10 +81,13 @@ def process_transaction(db: Session, tx_data):
     status, score = ml_engine.predict(df_input)
 
     final_target = None
+    final_state = "PROCESSED"
     if status == "GREEN":
         final_target = 0
     elif status == "RED":
         final_target = 1
+    elif status == "YELLOW":
+        final_state = "YELLOW"
 
     new_tx = Transaction(
         cst_dim_id=tx_data.cst_dim_id,
@@ -92,9 +95,11 @@ def process_transaction(db: Session, tx_data):
         transdatetime=current_time,
         direction=tx_data.direction,
         docno=f"api_{int(current_time.timestamp())}",
-        target=final_target
+        target=final_target,
+        state=final_state
     )
     db.add(new_tx)
     db.commit()
+    db.refresh(new_tx)
 
-    return status, score
+    return new_tx, status, score

@@ -1,15 +1,20 @@
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, BackgroundTasks
 from sqlalchemy.orm import Session
+from sqlalchemy import func
 from app.db.session import get_db
+from app.db.models import Transaction
 from app.schemas.transaction import TransactionRequest, FraudResponse
 from app.services.fraud import process_transaction
+import asyncio
+import random
+from datetime import datetime
 
 app = FastAPI(title="Professional Anti-Fraud API")
 
 
 @app.post("/api/v1/predict", response_model=FraudResponse)
 def predict(tx: TransactionRequest, db: Session = Depends(get_db)):
-    status, score = process_transaction(db, tx)
+    new_tx, status, score = process_transaction(db, tx)
 
     msg_map = {
         "GREEN": "Transaction Approved",
@@ -20,7 +25,95 @@ def predict(tx: TransactionRequest, db: Session = Depends(get_db)):
     return {
         "status": status,
         "risk_score": score,
-        "message": msg_map.get(status, "Unknown")
+        "message": msg_map.get(status, "Unknown"),
+        "transaction_id": new_tx.id
+    }
+
+
+@app.get("/api/v1/transactions/by-state/{state}")
+def get_by_state(state: str, skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
+    txs = db.query(Transaction).filter(Transaction.state == state).order_by(Transaction.transdatetime.desc()).offset(
+        skip).limit(limit).all()
+    return txs
+
+
+@app.put("/api/v1/transactions/{tx_id}/review")
+def review_transaction(tx_id: int, approved: bool, db: Session = Depends(get_db)):
+    tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
+    if not tx:
+        return {"error": "Transaction not found"}
+
+    if approved:
+        tx.target = 0
+        tx.state = "PROCESSED"
+    else:
+        tx.target = 1
+        tx.state = "PROCESSED"
+
+    db.commit()
+    return {"success": True, "transaction_id": tx_id, "new_state": tx.state, "target": tx.target}
+
+
+@app.post("/api/v1/simulate/start")
+async def start_simulation(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    background_tasks.add_task(simulate_transactions, db)
+    return {"status": "simulation_started"}
+
+
+async def simulate_transactions(db: Session):
+    users = db.query(Transaction.cst_dim_id).distinct().limit(50).all()
+    user_ids = [u[0] for u in users]
+
+    for _ in range(20):
+        user_id = random.choice(user_ids)
+        amount = random.uniform(100, 50000)
+        direction = random.choice(["IN", "OUT"])
+
+        tx = Transaction(
+            cst_dim_id=user_id,
+            amount=amount,
+            transdatetime=datetime.now(),
+            direction=direction,
+            docno=f"sim_{int(datetime.now().timestamp())}",
+            state="NEW"
+        )
+        db.add(tx)
+        db.commit()
+
+        await asyncio.sleep(random.uniform(1, 3))
+
+        tx.state = "PROCESSING"
+        db.commit()
+
+        await asyncio.sleep(random.uniform(0.5, 1.5))
+
+        status = random.choices(["GREEN", "YELLOW", "RED"], weights=[0.7, 0.2, 0.1])[0]
+        if status == "GREEN":
+            tx.target = 0
+            tx.state = "PROCESSED"
+        elif status == "RED":
+            tx.target = 1
+            tx.state = "PROCESSED"
+        else:
+            tx.state = "YELLOW"
+
+        db.commit()
+
+
+@app.get("/api/v1/stats")
+def get_stats(db: Session = Depends(get_db)):
+    total = db.query(func.count(Transaction.id)).scalar()
+    new = db.query(func.count(Transaction.id)).filter(Transaction.state == "NEW").scalar()
+    processing = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSING").scalar()
+    yellow = db.query(func.count(Transaction.id)).filter(Transaction.state == "YELLOW").scalar()
+    processed = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSED").scalar()
+
+    return {
+        "total": total,
+        "new": new,
+        "processing": processing,
+        "yellow": yellow,
+        "processed": processed
     }
 
 

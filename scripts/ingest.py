@@ -23,7 +23,6 @@ def clean_currency(x):
 
 
 def clean_target(x):
-    """Превращает target в 0 или 1, обрабатывая мусор"""
     if pd.isna(x): return None
     try:
         val = int(float(str(x).replace(',', '.').strip()))
@@ -86,7 +85,7 @@ def ingest_data():
         profiles_data = []
         for _, row in df_feats.iterrows():
             profiles_data.append(UserProfile(
-                cst_dim_id=int(row['cst_dim_id']),  # Теперь это безопасно
+                cst_dim_id=int(row['cst_dim_id']),
                 monthly_os_changes=row.get('monthly_os_changes', 0),
                 monthly_phone_model_changes=row.get('monthly_phone_model_changes', 0),
                 last_phone_model_categorical=str(row.get('last_phone_model_categorical', 'Unknown')),
@@ -131,13 +130,22 @@ def ingest_data():
 
         trans_data = []
         for _, row in df_trans.iterrows():
+            target_val = row['target']
+            if target_val == 0:
+                state_val = "PROCESSED"
+            elif target_val == 1:
+                state_val = "PROCESSED"
+            else:
+                state_val = "NEW"
+
             trans_data.append(Transaction(
                 cst_dim_id=int(row['cst_dim_id']),
                 amount=float(row['amount']),
                 transdatetime=row['transdatetime'],
                 direction=str(row.get('direction', 'Unknown')),
                 docno=str(row.get('docno', '')),
-                target=row['target']
+                target=target_val,
+                state=state_val
             ))
 
         session.query(Transaction).delete()
