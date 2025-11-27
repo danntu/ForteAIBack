@@ -2,7 +2,7 @@ import os
 import json
 import asyncio
 import random
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Depends, BackgroundTasks, HTTPException
 from fastapi.staticfiles import StaticFiles
@@ -271,6 +271,68 @@ def analytics_metrics():
     with open(business_path, "r") as f:
         business_kpis = json.load(f)
     return {"model_metrics": model_metrics, "business_kpis": business_kpis}
+
+
+@app.get("/api/v1/analytics/live")
+def live_analytics(window_minutes: int = 60, db: Session = Depends(get_db)):
+    if window_minutes <= 0:
+        window_minutes = 60
+    now = datetime.utcnow()
+    window_start = now - timedelta(minutes=window_minutes)
+    base_q = db.query(Transaction).filter(Transaction.transdatetime >= window_start)
+    total = base_q.count()
+    by_state_rows = (
+        db.query(Transaction.state, func.count(Transaction.id))
+        .filter(Transaction.transdatetime >= window_start)
+        .group_by(Transaction.state)
+        .all()
+    )
+    by_state = {state if state is not None else "UNKNOWN": count for state, count in by_state_rows}
+    labeled_q = base_q.filter(Transaction.target.isnot(None))
+    labeled_total = labeled_q.count()
+    fraud = labeled_q.filter(Transaction.target == 1).count()
+    legit = labeled_q.filter(Transaction.target == 0).count()
+    fraud_share = (fraud / labeled_total * 100.0) if labeled_total > 0 else 0.0
+    yellow_pending = (
+        db.query(func.count(Transaction.id))
+        .filter(
+            Transaction.state == "YELLOW",
+            Transaction.transdatetime >= window_start,
+        )
+        .scalar()
+    )
+    amount_stats = (
+        base_q.with_entities(
+            func.min(Transaction.amount),
+            func.avg(Transaction.amount),
+            func.max(Transaction.amount),
+        ).first()
+    )
+    if amount_stats is None:
+        min_amount = 0.0
+        avg_amount = 0.0
+        max_amount = 0.0
+    else:
+        min_amount = float(amount_stats[0] or 0.0)
+        avg_amount = float(amount_stats[1] or 0.0)
+        max_amount = float(amount_stats[2] or 0.0)
+    return {
+        "window_minutes": window_minutes,
+        "total_transactions": total,
+        "by_state": by_state,
+        "labeled": {
+            "total": labeled_total,
+            "fraud": fraud,
+            "legit": legit,
+            "fraud_share_percent": fraud_share,
+        },
+        "yellow_pending": int(yellow_pending or 0),
+        "amount": {
+            "min": min_amount,
+            "avg": avg_amount,
+            "max": max_amount,
+        },
+    }
 
 
 @app.get("/health")
