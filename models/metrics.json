@@ -1,0 +1,199 @@
+{
+  "stage1_threshold": 0.011807262158601462,
+  "stage2_threshold": 0.9522246045269365,
+  "test": {
+    "tn": 2587,
+    "fp": 6,
+    "fn": 13,
+    "tp": 20,
+    "precision": 0.7692307692307693,
+    "recall": 0.6060606060606061,
+    "f1": 0.6779661016949152,
+    "f0_5": 0.7299270072992701,
+    "roc_auc": 0.9851698629176454,
+    "inference_time_sec": 0.006780192001315299,
+    "inference_time_per_sample_ms": 0.0025819466874772655
+  },
+  "feature_importance": {
+    "catboost_importance": [
+      {
+        "feature": "user_recipient_count",
+        "importance": 0.1354465316439978
+      },
+      {
+        "feature": "direction",
+        "importance": 0.13330425977535035
+      },
+      {
+        "feature": "amount",
+        "importance": 0.07763692653036314
+      },
+      {
+        "feature": "daily_avg_amount",
+        "importance": 0.06771502943377382
+      },
+      {
+        "feature": "burstiness_login_interval",
+        "importance": 0.056271041308573286
+      },
+      {
+        "feature": "daily_trans_count",
+        "importance": 0.04654532035772427
+      },
+      {
+        "feature": "day_of_week",
+        "importance": 0.04563317945547964
+      },
+      {
+        "feature": "hour",
+        "importance": 0.04291179585542555
+      },
+      {
+        "feature": "last_os_categorical",
+        "importance": 0.034054118733131446
+      },
+      {
+        "feature": "fano_factor_login_interval",
+        "importance": 0.03255795411840146
+      },
+      {
+        "feature": "daily_amount_sum",
+        "importance": 0.0305681599306819
+      },
+      {
+        "feature": "last_phone_model_categorical",
+        "importance": 0.030178918270461517
+      },
+      {
+        "feature": "avg_login_interval_30d",
+        "importance": 0.02507461628031129
+      },
+      {
+        "feature": "logins_last_30_days",
+        "importance": 0.024478199321034656
+      },
+      {
+        "feature": "std_login_interval_30d",
+        "importance": 0.02374387879421004
+      },
+      {
+        "feature": "ewm_login_interval_7d",
+        "importance": 0.02354462333810303
+      },
+      {
+        "feature": "monthly_phone_model_changes",
+        "importance": 0.02221691309994516
+      },
+      {
+        "feature": "logins_7d_over_30d_ratio",
+        "importance": 0.02122211974743099
+      },
+      {
+        "feature": "monthly_os_changes",
+        "importance": 0.019772688772180757
+      },
+      {
+        "feature": "login_frequency_30d",
+        "importance": 0.019305063218155
+      }
+    ],
+    "shap_importance": [
+      {
+        "feature": "user_recipient_count",
+        "importance": 0.1443743616043771
+      },
+      {
+        "feature": "direction",
+        "importance": 0.11695504571678693
+      },
+      {
+        "feature": "burstiness_login_interval",
+        "importance": 0.09836415351413337
+      },
+      {
+        "feature": "amount",
+        "importance": 0.09364121675436
+      },
+      {
+        "feature": "daily_avg_amount",
+        "importance": 0.0761895922316128
+      },
+      {
+        "feature": "day_of_week",
+        "importance": 0.06904756021533738
+      },
+      {
+        "feature": "daily_trans_count",
+        "importance": 0.058599640457431657
+      },
+      {
+        "feature": "hour",
+        "importance": 0.037374094931640955
+      },
+      {
+        "feature": "daily_amount_sum",
+        "importance": 0.0333397345112991
+      },
+      {
+        "feature": "monthly_phone_model_changes",
+        "importance": 0.028132500261599136
+      },
+      {
+        "feature": "last_os_categorical",
+        "importance": 0.027897550063569844
+      },
+      {
+        "feature": "monthly_os_changes",
+        "importance": 0.026047800552784606
+      },
+      {
+        "feature": "last_phone_model_categorical",
+        "importance": 0.019998419014301022
+      },
+      {
+        "feature": "ewm_login_interval_7d",
+        "importance": 0.019574589745327903
+      },
+      {
+        "feature": "logins_last_30_days",
+        "importance": 0.018997651141037023
+      },
+      {
+        "feature": "std_login_interval_30d",
+        "importance": 0.018213902808313906
+      },
+      {
+        "feature": "fano_factor_login_interval",
+        "importance": 0.015232741520002676
+      },
+      {
+        "feature": "avg_login_interval_30d",
+        "importance": 0.013391015881941888
+      },
+      {
+        "feature": "zscore_avg_login_interval_7d",
+        "importance": 0.012929340945775889
+      },
+      {
+        "feature": "logins_last_7_days",
+        "importance": 0.012434279594526984
+      }
+    ]
+  },
+  "baseline": {
+    "amount_threshold": 142488.75,
+    "tn": 2381,
+    "fp": 212,
+    "fn": 12,
+    "tp": 21,
+    "precision": 0.09012875536480687,
+    "recall": 0.6363636363636364,
+    "f1": 0.15789473684210525,
+    "f0_5": 0.10880829015544041,
+    "roc_auc": 0.8796351482429384
+  },
+  "comparison": {
+    "fp_reduction_vs_baseline_percent": 97.16981132075472,
+    "precision_gain_vs_baseline_percent": 753.4798534798534
+  }
+}
