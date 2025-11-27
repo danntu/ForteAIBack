@@ -67,6 +67,8 @@ services:
       - forte-network
     depends_on:
       - db
+    volumes:
+      - /home/admin/infra/data:/app/data
     deploy:
       replicas: 1
       restart_policy:
