@@ -2,6 +2,7 @@ import pandas as pd
 from sqlalchemy.orm import Session
 from sqlalchemy import text, desc
 from datetime import timedelta
+from fastapi import HTTPException
 from app.db.models import UserProfile, Transaction
 from app.ml.engine import ml_engine
 
@@ -15,13 +16,14 @@ def process_transaction(db: Session, tx_data):
         .first()
 
     if not profile:
-        profile_dict = {col: 0 for col in ml_engine.model_s1.feature_names_ if col not in ['amount', 'direction']}
-        profile_dict['last_phone_model_categorical'] = "Unknown"
-        profile_dict['last_os_categorical'] = "Unknown"
-    else:
-        profile_dict = profile.__dict__.copy()
-        if '_sa_instance_state' in profile_dict:
-            del profile_dict['_sa_instance_state']
+        raise HTTPException(
+            status_code=404,
+            detail=f"User with ID {tx_data.cst_dim_id} not found."
+        )
+
+    profile_dict = profile.__dict__.copy()
+    if '_sa_instance_state' in profile_dict:
+        del profile_dict['_sa_instance_state']
 
     time_limit_10m = current_time - timedelta(minutes=10)
 
@@ -77,10 +79,6 @@ def process_transaction(db: Session, tx_data):
     df_input = pd.DataFrame([features])
 
     status, score = ml_engine.predict(df_input)
-
-    # GREEN -> 0 (Legit)
-    # RED -> 1 (Fraud)
-    # YELLOW -> None (Unknown / Manual Review)
 
     final_target = None
     if status == "GREEN":
