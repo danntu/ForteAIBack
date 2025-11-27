@@ -8,3 +8,6 @@ catboost
 pydantic
 python-dotenv
 asyncpg
+shap
+matplotlib
+seaborn
