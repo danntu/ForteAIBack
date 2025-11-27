@@ -316,6 +316,88 @@ def live_analytics(window_minutes: int = 60, db: Session = Depends(get_db)):
         min_amount = float(amount_stats[0] or 0.0)
         avg_amount = float(amount_stats[1] or 0.0)
         max_amount = float(amount_stats[2] or 0.0)
+    fraud_amount_live = (
+        db.query(func.coalesce(func.sum(Transaction.amount), 0.0))
+        .filter(
+            Transaction.transdatetime >= window_start,
+            Transaction.target == 1,
+        )
+        .scalar()
+    )
+    legit_amount_live = (
+        db.query(func.coalesce(func.sum(Transaction.amount), 0.0))
+        .filter(
+            Transaction.transdatetime >= window_start,
+            Transaction.target == 0,
+        )
+        .scalar()
+    )
+    metrics_path = "models/metrics.json"
+    baseline_threshold = None
+    if os.path.exists(metrics_path):
+        try:
+            with open(metrics_path, "r") as f:
+                metrics_obj = json.load(f)
+            baseline_info = metrics_obj.get("baseline")
+            if baseline_info is not None:
+                baseline_threshold = baseline_info.get("amount_threshold")
+        except Exception:
+            baseline_threshold = None
+    baseline_caught_tx = 0
+    baseline_caught_amount = 0.0
+    baseline_blocked_tx = 0
+    baseline_blocked_amount = 0.0
+    if baseline_threshold is not None:
+        baseline_caught_tx = (
+            db.query(func.count(Transaction.id))
+            .filter(
+                Transaction.transdatetime >= window_start,
+                Transaction.target == 1,
+                Transaction.amount >= baseline_threshold,
+            )
+            .scalar()
+        )
+        baseline_caught_amount = (
+            db.query(func.coalesce(func.sum(Transaction.amount), 0.0))
+            .filter(
+                Transaction.transdatetime >= window_start,
+                Transaction.target == 1,
+                Transaction.amount >= baseline_threshold,
+            )
+            .scalar()
+        )
+        baseline_blocked_tx = (
+            db.query(func.count(Transaction.id))
+            .filter(
+                Transaction.transdatetime >= window_start,
+                Transaction.target == 0,
+                Transaction.amount >= baseline_threshold,
+            )
+            .scalar()
+        )
+        baseline_blocked_amount = (
+            db.query(func.coalesce(func.sum(Transaction.amount), 0.0))
+            .filter(
+                Transaction.transdatetime >= window_start,
+                Transaction.target == 0,
+                Transaction.amount >= baseline_threshold,
+            )
+            .scalar()
+        )
+    business = {
+        "dataset": {
+            "fraud_amount": float(fraud_amount_live or 0.0),
+            "legit_amount": float(legit_amount_live or 0.0),
+        },
+        "baseline": {
+            "enabled": baseline_threshold is not None,
+            "amount_threshold": float(baseline_threshold) if baseline_threshold is not None else None,
+            "caught_fraud_transactions": int(baseline_caught_tx) if baseline_threshold is not None else 0,
+            "caught_fraud_amount": float(baseline_caught_amount or 0.0),
+            "blocked_legit_transactions": int(baseline_blocked_tx) if baseline_threshold is not None else 0,
+            "blocked_legit_amount": float(baseline_blocked_amount or 0.0),
+        },
+    }
     return {
         "window_minutes": window_minutes,
         "total_transactions": total,
@@ -332,6 +414,7 @@ def live_analytics(window_minutes: int = 60, db: Session = Depends(get_db)):
             "avg": avg_amount,
             "max": max_amount,
         },
+        "business": business,
     }
 
 
