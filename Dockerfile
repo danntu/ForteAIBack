@@ -1,41 +1,22 @@
-FROM python:3.9-slim as builder
-
-WORKDIR /app
-
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-
-RUN apt-get update && apt-get install -y \
-    build-essential \
-    libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-RUN pip install --user --no-cache-dir -r requirements.txt
-
 FROM python:3.9-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
-ENV PATH=/root/.local/bin:$PATH
 
 WORKDIR /app
 
 RUN apt-get update && apt-get install -y \
+    build-essential \
     libgomp1 \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /root/.local /root/.local
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-COPY alembic.ini .
-COPY alembic/ ./alembic/
-COPY app/ ./app/
-COPY scripts/ ./scripts/
-COPY models/ ./models/
+COPY . .
 
-RUN useradd -m -s /bin/bash appuser && chown -R appuser:appuser /app
-USER appuser
+RUN chmod +x /app/scripts/*.py || true
 
 EXPOSE 8000
 
