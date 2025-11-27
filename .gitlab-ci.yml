@@ -25,10 +25,12 @@ deploy_production:
       
       echo "⬇️ Pulling code..."
       if [ -d ".git" ]; then
+        git remote set-url origin "$CI_REPOSITORY_URL"
+        
         git fetch --all
         git reset --hard origin/main
       else
-        git clone $CI_REPOSITORY_URL .
+        git clone "$CI_REPOSITORY_URL" .
         git checkout main
       fi
 
