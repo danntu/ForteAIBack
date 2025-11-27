@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Depends, BackgroundTasks
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from app.db.session import get_db
+from app.db.session import get_db, SessionLocal
 from app.db.models import Transaction
 from app.schemas.transaction import TransactionRequest, FraudResponse
 from app.services.fraud import process_transaction
@@ -11,17 +11,17 @@ from datetime import datetime
 
 app = FastAPI(title="Professional Anti-Fraud API")
 
+simulation_running = False
+
 
 @app.post("/api/v1/predict", response_model=FraudResponse)
 def predict(tx: TransactionRequest, db: Session = Depends(get_db)):
     new_tx, status, score = process_transaction(db, tx)
-
     msg_map = {
         "GREEN": "Transaction Approved",
         "YELLOW": "Additional Verification Required",
         "RED": "Transaction Blocked"
     }
-
     return {
         "status": status,
         "risk_score": score,
@@ -32,8 +32,8 @@ def predict(tx: TransactionRequest, db: Session = Depends(get_db)):
 
 @app.get("/api/v1/transactions/by-state/{state}")
 def get_by_state(state: str, skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    txs = db.query(Transaction).filter(Transaction.state == state).order_by(Transaction.transdatetime.desc()).offset(
-        skip).limit(limit).all()
+    txs = db.query(Transaction).filter(Transaction.state == state).order_by(
+        Transaction.transdatetime.desc()).offset(skip).limit(limit).all()
     return txs
 
 
@@ -42,62 +42,101 @@ def review_transaction(tx_id: int, approved: bool, db: Session = Depends(get_db)
     tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
     if not tx:
         return {"error": "Transaction not found"}
-
     if approved:
         tx.target = 0
         tx.state = "PROCESSED"
     else:
         tx.target = 1
         tx.state = "PROCESSED"
-
     db.commit()
     return {"success": True, "transaction_id": tx_id, "new_state": tx.state, "target": tx.target}
 
 
 @app.post("/api/v1/simulate/start")
-async def start_simulation(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    background_tasks.add_task(simulate_transactions, db)
+async def start_simulation(background_tasks: BackgroundTasks):
+    global simulation_running
+    if simulation_running:
+        return {"status": "already_running"}
+    simulation_running = True
+    background_tasks.add_task(simulate_transactions)
     return {"status": "simulation_started"}
 
 
-async def simulate_transactions(db: Session):
-    users = db.query(Transaction.cst_dim_id).distinct().limit(50).all()
-    user_ids = [u[0] for u in users]
+@app.post("/api/v1/simulate/stop")
+async def stop_simulation():
+    global simulation_running
+    simulation_running = False
+    return {"status": "simulation_stopped"}
 
-    for _ in range(20):
-        user_id = random.choice(user_ids)
-        amount = random.uniform(100, 50000)
-        direction = random.choice(["IN", "OUT"])
 
-        tx = Transaction(
-            cst_dim_id=user_id,
-            amount=amount,
-            transdatetime=datetime.now(),
-            direction=direction,
-            docno=f"sim_{int(datetime.now().timestamp())}",
-            state="NEW"
-        )
-        db.add(tx)
-        db.commit()
+@app.get("/api/v1/simulate/status")
+def simulation_status():
+    global simulation_running
+    return {"running": simulation_running}
 
-        await asyncio.sleep(random.uniform(1, 3))
 
-        tx.state = "PROCESSING"
-        db.commit()
+async def simulate_transactions():
+    global simulation_running
+    db = SessionLocal()
+    try:
+        users = db.query(Transaction.cst_dim_id).distinct().limit(50).all()
+        user_ids = [u[0] for u in users]
 
-        await asyncio.sleep(random.uniform(0.5, 1.5))
+        processing_queue = []
 
-        status = random.choices(["GREEN", "YELLOW", "RED"], weights=[0.7, 0.2, 0.1])[0]
-        if status == "GREEN":
-            tx.target = 0
-            tx.state = "PROCESSED"
-        elif status == "RED":
-            tx.target = 1
-            tx.state = "PROCESSED"
-        else:
-            tx.state = "YELLOW"
+        while simulation_running:
+            num_new = random.randint(3, 6)
 
-        db.commit()
+            for _ in range(num_new):
+                user_id = random.choice(user_ids)
+                amount = random.uniform(100, 50000)
+                direction = random.choice(["IN", "OUT"])
+                tx = Transaction(
+                    cst_dim_id=user_id,
+                    amount=amount,
+                    transdatetime=datetime.now(),
+                    direction=direction,
+                    docno=f"sim_{int(datetime.now().timestamp())}_{random.randint(1000, 9999)}",
+                    state="NEW"
+                )
+                db.add(tx)
+            db.commit()
+
+            for tx in db.query(Transaction).filter(Transaction.state == "NEW").limit(num_new).all():
+                processing_queue.append(tx.id)
+
+            await asyncio.sleep(random.uniform(0.8, 1.5))
+
+            if len(processing_queue) > 0:
+                num_to_process = min(random.choice([1, 1, 2]), len(processing_queue))
+                for _ in range(num_to_process):
+                    if len(processing_queue) > 0:
+                        tx_id = processing_queue.pop(0)
+                        tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
+                        if tx:
+                            tx.state = "PROCESSING"
+                db.commit()
+
+            await asyncio.sleep(random.uniform(1, 2))
+
+            processing_txs = db.query(Transaction).filter(Transaction.state == "PROCESSING").all()
+            for tx in processing_txs:
+                status = random.choices(["GREEN", "YELLOW", "RED"], weights=[0.7, 0.2, 0.1])[0]
+                if status == "GREEN":
+                    tx.target = 0
+                    tx.state = "PROCESSED"
+                elif status == "RED":
+                    tx.target = 1
+                    tx.state = "PROCESSED"
+                else:
+                    tx.state = "YELLOW"
+            db.commit()
+
+            await asyncio.sleep(random.uniform(0.5, 1))
+
+    finally:
+        db.close()
+        simulation_running = False
 
 
 @app.get("/api/v1/stats")
@@ -107,7 +146,6 @@ def get_stats(db: Session = Depends(get_db)):
     processing = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSING").scalar()
     yellow = db.query(func.count(Transaction.id)).filter(Transaction.state == "YELLOW").scalar()
     processed = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSED").scalar()
-
     return {
         "total": total,
         "new": new,
