@@ -2,6 +2,7 @@ import os
 import json
 import asyncio
 import random
+import hashlib
 from datetime import datetime, timedelta
 
 from fastapi import FastAPI, Depends, BackgroundTasks, HTTPException
@@ -26,6 +27,11 @@ if os.path.isdir("plots"):
     app.mount("/plots", StaticFiles(directory="plots"), name="plots")
 
 simulation_running = False
+
+
+def generate_realistic_direction():
+    random_bytes = os.urandom(16)
+    return hashlib.md5(random_bytes).hexdigest()
 
 
 @app.post("/api/v1/predict", response_model=FraudResponse)
@@ -369,6 +375,13 @@ async def simulate_transactions():
     try:
         users = db.query(Transaction.cst_dim_id).distinct().limit(50).all()
         user_ids = [u[0] for u in users]
+
+        existing_directions = db.query(Transaction.direction).distinct().limit(100).all()
+        recipient_pool = [d[0] for d in existing_directions if d[0]]
+
+        if not recipient_pool:
+            recipient_pool = [generate_realistic_direction() for _ in range(20)]
+
         while simulation_running:
             sim_processing_count = (
                 db.query(func.count(Transaction.id))
@@ -395,7 +408,7 @@ async def simulate_transactions():
                 for _ in range(to_create):
                     user_id = random.choice(user_ids)
                     amount = random.uniform(100, 50000)
-                    direction = random.choice(["IN", "OUT"])
+                    direction = random.choice(recipient_pool)
                     tx = Transaction(
                         cst_dim_id=user_id,
                         amount=amount,
