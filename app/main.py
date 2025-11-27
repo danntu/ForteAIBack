@@ -15,6 +15,8 @@ from app.schemas.transaction import (
     TransactionRequest,
     FraudResponse,
     FraudExplainResponse,
+    ThresholdUpdateRequest,
+    ModelMetrics
 )
 from app.services.fraud import process_transaction, process_transaction_with_explanation
 
@@ -57,6 +59,55 @@ def predict_explain(tx: TransactionRequest, db: Session = Depends(get_db)):
         "transaction_id": new_tx.id,
         "explanation": explanation,
     }
+
+
+@app.get("/api/v1/model/metrics", response_model=ModelMetrics)
+def get_model_metrics():
+    metrics_path = "models/metrics.json"
+    if not os.path.exists(metrics_path):
+        raise HTTPException(status_code=404, detail="Model metrics not found")
+
+    with open(metrics_path, "r") as f:
+        metrics = json.load(f)
+
+    test = metrics.get("test", {})
+    thresholds = {
+        "stage1": metrics.get("stage1_threshold", 0.5),
+        "stage2": metrics.get("stage2_threshold", 0.5)
+    }
+
+    feature_importance = metrics.get("feature_importance", {})
+    shap_values = feature_importance.get("shap_importance", [])
+
+    shap_data = {}
+    for item in shap_values[:10]:
+        shap_data[item["feature"]] = item["importance"]
+
+    return ModelMetrics(
+        precision=test.get("precision", 0),
+        recall=test.get("recall", 0),
+        f1_score=test.get("f1", 0),
+        f_beta=test.get("f0_5", 0),
+        roc_auc=test.get("roc_auc", 0),
+        inference_time_ms=test.get("inference_time_per_sample_ms", 0),
+        thresholds=thresholds,
+        shap_values=shap_data,
+        model_version="2.0.0",
+        last_training=datetime.now().isoformat()
+    )
+
+
+@app.post("/api/v1/model/thresholds")
+def update_thresholds(request: ThresholdUpdateRequest):
+    thresholds_path = "models/thresholds.txt"
+
+    with open(thresholds_path, "w") as f:
+        f.write(f"{request.stage1_threshold}\n{request.stage2_threshold}")
+
+    from app.ml.engine import ml_engine
+    ml_engine._load_resources()
+
+    return {"status": "success", "message": "Thresholds updated"}
 
 
 @app.get("/api/v1/transactions/by-state/{state}")
@@ -226,7 +277,7 @@ def extended_analytics(db: Session = Depends(get_db)):
     false_positive_rate = None
     detection_rate = None
     average_confidence = None
-    model_version = "1.0.0"
+    model_version = "2.0.0"
     last_training = None
 
     if metrics_data is not None:
@@ -265,28 +316,13 @@ def extended_analytics(db: Session = Depends(get_db)):
     peak_hour_data = max(hourly_data, key=lambda x: x["fraud_rate"]) if hourly_data else None
 
     recommendations = []
-    if fraud_rate_24h > 0:
-        recommendations.append(
-            f"Доля мошенничества за последние 24 часа: {fraud_rate_24h:.2f}%. При необходимости усилить ручную проверку."
-        )
+    if fraud_rate_24h > 2.0:
+        recommendations.append(f"Fraud rate: {fraud_rate_24h:.2f}%")
     if business_data is not None:
         cascade = business_data.get("cascade", {})
-        blocked_legit = float(cascade.get("blocked_legit_transactions", 0) or 0)
-        total_rows = float(business_data.get("dataset", {}).get("total_rows", 0) or 0)
-        if total_rows > 0:
-            fpr_cascade = blocked_legit / (total_rows - float(cascade.get("caught_fraud_transactions", 0) or 0) or 1.0)
-            if fpr_cascade > 0.05:
-                recommendations.append(
-                    "Доля ошибочно заблокированных операций заметно выше 5%. Имеет смысл скорректировать пороги модели."
-                )
-    if metrics_data is not None:
-        thresholds = {
-            "stage1_threshold": metrics_data.get("stage1_threshold"),
-            "stage2_threshold": metrics_data.get("stage2_threshold"),
-        }
-        recommendations.append(
-            f"Текущие пороги модели: Stage1={thresholds['stage1_threshold']:.6f}, Stage2={thresholds['stage2_threshold']:.6f}."
-        )
+        recall = cascade.get("recall_percent", 0)
+        if recall < 85:
+            recommendations.append(f"Current recall: {recall:.1f}%")
 
     return {
         "summary": {

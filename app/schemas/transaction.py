@@ -23,3 +23,21 @@ class ShapExplanation(BaseModel):
 
 class FraudExplainResponse(FraudResponse):
     explanation: ShapExplanation
+
+
+class ThresholdUpdateRequest(BaseModel):
+    stage1_threshold: float
+    stage2_threshold: float
+
+
+class ModelMetrics(BaseModel):
+    precision: float
+    recall: float
+    f1_score: float
+    f_beta: float
+    roc_auc: float
+    inference_time_ms: float
+    thresholds: Dict[str, float]
+    shap_values: Dict[str, float]
+    model_version: str
+    last_training: str
