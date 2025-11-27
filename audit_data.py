@@ -12,12 +12,14 @@ BUSINESS_KPIS_FILE = "models/business_kpis.json"
 def audit_data():
     print("Старт детального аудита полного датасета...")
     try:
-        df = pd.read_csv(DATA_PATH)
+        df_raw = pd.read_csv(DATA_PATH)
     except FileNotFoundError:
         print(
             "Файл merged_dataset.csv не найден. Сначала выполните data_prep.py для подготовки данных."
         )
         return
+
+    df = prepare_features(df_raw)
     total_rows = len(df)
     print(f"Всего строк в датасете: {total_rows}")
     print("\n--- 1. Баланс целевого признака (Target) ---")
@@ -66,9 +68,10 @@ def audit_data():
         model1.load_model("models/fraud_model_stage1.cbm")
         model2 = CatBoostClassifier()
         model2.load_model("models/fraud_model_stage2.cbm")
-        df_feats = prepare_features(df)
-        X, _, feature_cols, _ = build_feature_matrix(df_feats)
+
+        X, _, feature_cols, _ = build_feature_matrix(df)
         y_true = df["target"].astype(int).values
+
         y_proba1 = model1.predict_proba(X)[:, 1]
         stage1_flags = y_proba1 >= thresh1
         print(f"Stage 1 пометил {int(stage1_flags.sum())} транзакций.")
@@ -78,11 +81,14 @@ def audit_data():
             y_proba2 = model2.predict_proba(X_stage2)[:, 1]
             stage2_flags = (y_proba2 >= thresh2).astype(int)
             final_decision[stage1_flags] = stage2_flags
+
         df["final_decision"] = final_decision
+
         total_fraud = int(df["target"].sum())
         caught_fraud = df[(df["target"] == 1) & (df["final_decision"] == 1)].shape[0]
         total_legit = len(df) - total_fraud
         blocked_legit = df[(df["target"] == 0) & (df["final_decision"] == 1)].shape[0]
+
         recall_cascade = caught_fraud / total_fraud * 100 if total_fraud > 0 else 0.0
         fpr_cascade = blocked_legit / total_legit * 100 if total_legit > 0 else 0.0
         print("Итог по каскаду:")
@@ -125,6 +131,7 @@ def audit_data():
             .fillna(0)
             .sum()
         )
+
         print(
             f"Суммарный объём мошеннических переводов в данных: {total_fraud_amount:,.2f}"
         )
@@ -134,15 +141,18 @@ def audit_data():
         print(
             f"Объём легитимных средств, попавших под блокировку: {blocked_legit_amount:,.2f}"
         )
+
         baseline_metrics_path = "models/metrics.json"
         baseline_info = None
         if os.path.exists(baseline_metrics_path):
             with open(baseline_metrics_path, "r") as f:
                 metrics_obj = json.load(f)
             baseline_info = metrics_obj.get("baseline")
+
         baseline_decision = None
         baseline_caught = baseline_blocked = 0
         baseline_caught_amount = baseline_blocked_amount = 0.0
+
         if baseline_info is not None and "amount_threshold" in baseline_info:
             thr = baseline_info["amount_threshold"]
             baseline_decision = (df["amount"].fillna(0) >= thr).astype(int).values
@@ -171,6 +181,7 @@ def audit_data():
             print(
                 f"Объём легитимных средств под блокировкой baseline: {baseline_blocked_amount:,.2f}"
             )
+
         extra_prevented = (
             caught_fraud_amount - baseline_caught_amount
             if baseline_info is not None
@@ -181,6 +192,7 @@ def audit_data():
             if baseline_info is not None
             else 0.0
         )
+
         business_kpis = {
             "dataset": {
                 "total_rows": int(total_rows),
@@ -217,6 +229,7 @@ def audit_data():
                 ),
             },
         }
+
         os.makedirs(os.path.dirname(BUSINESS_KPIS_FILE), exist_ok=True)
         with open(BUSINESS_KPIS_FILE, "w") as f:
             json.dump(business_kpis, f, indent=2, ensure_ascii=False)

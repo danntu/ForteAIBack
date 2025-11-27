@@ -1,0 +1,30 @@
+{
+  "dataset": {
+    "total_rows": 13126,
+    "total_fraud_transactions": 165,
+    "total_legit_transactions": 12961,
+    "fraud_rate_percent": 1.257047082127076,
+    "total_fraud_amount": 37067154.3725,
+    "total_legit_amount": 590450013.5617
+  },
+  "cascade": {
+    "caught_fraud_transactions": 150,
+    "caught_fraud_amount": 35020909.3725,
+    "blocked_legit_transactions": 6,
+    "blocked_legit_amount": 1327370.0,
+    "recall_percent": 90.9090909090909,
+    "false_positive_rate_percent": 0.046292724326826636
+  },
+  "baseline": {
+    "enabled": true,
+    "amount_threshold": 142488.75,
+    "caught_fraud_transactions": 74,
+    "caught_fraud_amount": 32484846.0,
+    "blocked_legit_transactions": 990,
+    "blocked_legit_amount": 327750652.66400003
+  },
+  "business_impact": {
+    "extra_prevented_amount_vs_baseline": 2536063.3725000024,
+    "fewer_legit_blocked_amount_vs_baseline": 326423282.66400003
+  }
+}
