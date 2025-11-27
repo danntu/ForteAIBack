@@ -2,8 +2,7 @@ stages:
   - deploy
 
 variables:
-  REGISTRY_HOST: registry.forti.fyi
-  IMAGE_NAME: registry.forti.fyi/forte-api:latest
+  IMAGE_NAME: $CI_REGISTRY/forte-api:latest
 
 deploy_production:
   stage: deploy
@@ -15,12 +14,13 @@ deploy_production:
     - mkdir -p ~/.ssh
     - ssh-keyscan -H $STAGING_HOST >> ~/.ssh/known_hosts
   script:
-    - echo "🚀 Connecting to server to build and deploy..."
-
+    - echo "🚀 Connecting to server $STAGING_HOST..."
+    -
     - |
       ssh $STAGING_USER@$STAGING_HOST << EOF
         set -e
         
+        echo "📂 Preparing source code..."
         mkdir -p /home/$STAGING_USER/app_source
         cd /home/$STAGING_USER/app_source
         
@@ -32,22 +32,27 @@ deploy_production:
           git checkout main
         fi
 
-        echo "$REGISTRY_PASSWORD" | docker login $REGISTRY_HOST -u "$REGISTRY_USER" --password-stdin
+        echo "🔑 Logging into Registry: $CI_REGISTRY ..."
+        echo "$CI_REGISTRY_PASSWORD" | docker login $CI_REGISTRY -u "$CI_REGISTRY_USER" --password-stdin
 
-        echo "🏗️ Building Docker Image..."
+        echo "🏗️ Building Image: $IMAGE_NAME ..."
         docker build -t $IMAGE_NAME .
 
+        echo "⬆️ Pushing Image..."
         docker push $IMAGE_NAME
 
+        echo "⚙️ Updating Env Variables..."
         echo "DB_PASSWORD=$DB_PASSWORD" > .env
         echo "DOCKER_IMAGE=$IMAGE_NAME" >> .env
+        echo "DATABASE_URL=postgresql://postgres:$DB_PASSWORD@db:5432/fraud_db" >> .env
 
-        echo "🚀 Deploying stack..."
+        echo "🚀 Deploying Stack..."
         docker stack deploy -c docker-compose.yml forte --with-registry-auth --prune
 
+        echo "🔄 Forcing Update..."
         docker service update --image $IMAGE_NAME --force forte_api
 
-        echo "✅ Deployment complete!"
+        echo "✅ DONE!"
       EOF
   only:
     - main
