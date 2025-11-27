@@ -82,44 +82,38 @@ async def simulate_transactions():
         users = db.query(Transaction.cst_dim_id).distinct().limit(50).all()
         user_ids = [u[0] for u in users]
 
-        processing_queue = []
-
         while simulation_running:
-            num_new = random.randint(3, 6)
+            processing_count = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSING").scalar()
+            new_count = db.query(func.count(Transaction.id)).filter(Transaction.state == "NEW").scalar()
 
-            for _ in range(num_new):
-                user_id = random.choice(user_ids)
-                amount = random.uniform(100, 50000)
-                direction = random.choice(["IN", "OUT"])
-                tx = Transaction(
-                    cst_dim_id=user_id,
-                    amount=amount,
-                    transdatetime=datetime.now(),
-                    direction=direction,
-                    docno=f"sim_{int(datetime.now().timestamp())}_{random.randint(1000, 9999)}",
-                    state="NEW"
-                )
-                db.add(tx)
-            db.commit()
+            target_processing = random.randint(5, 10)
+            target_new = int(target_processing * 1.5 * random.uniform(0.9, 1.1))
 
-            for tx in db.query(Transaction).filter(Transaction.state == "NEW").limit(num_new).all():
-                processing_queue.append(tx.id)
-
-            await asyncio.sleep(random.uniform(0.8, 1.5))
-
-            if len(processing_queue) > 0:
-                num_to_process = min(random.choice([1, 1, 2]), len(processing_queue))
-                for _ in range(num_to_process):
-                    if len(processing_queue) > 0:
-                        tx_id = processing_queue.pop(0)
-                        tx = db.query(Transaction).filter(Transaction.id == tx_id).first()
-                        if tx:
-                            tx.state = "PROCESSING"
+            if new_count < target_new:
+                to_create = target_new - new_count
+                for _ in range(to_create):
+                    user_id = random.choice(user_ids)
+                    amount = random.uniform(100, 50000)
+                    direction = random.choice(["IN", "OUT"])
+                    tx = Transaction(
+                        cst_dim_id=user_id,
+                        amount=amount,
+                        transdatetime=datetime.now(),
+                        direction=direction,
+                        docno=f"sim_{int(datetime.now().timestamp())}_{random.randint(1000, 9999)}",
+                        state="NEW"
+                    )
+                    db.add(tx)
                 db.commit()
 
-            await asyncio.sleep(random.uniform(1, 2))
+            if processing_count < target_processing:
+                to_move = target_processing - processing_count
+                new_txs = db.query(Transaction).filter(Transaction.state == "NEW").limit(to_move).all()
+                for tx in new_txs:
+                    tx.state = "PROCESSING"
+                db.commit()
 
-            processing_txs = db.query(Transaction).filter(Transaction.state == "PROCESSING").all()
+            processing_txs = db.query(Transaction).filter(Transaction.state == "PROCESSING").limit(3).all()
             for tx in processing_txs:
                 status = random.choices(["GREEN", "YELLOW", "RED"], weights=[0.7, 0.2, 0.1])[0]
                 if status == "GREEN":
@@ -132,7 +126,16 @@ async def simulate_transactions():
                     tx.state = "YELLOW"
             db.commit()
 
-            await asyncio.sleep(random.uniform(0.5, 1))
+            processed_count = db.query(func.count(Transaction.id)).filter(Transaction.state == "PROCESSED").scalar()
+            if processed_count > 1000:
+                oldest_processed = db.query(Transaction).filter(
+                    Transaction.state == "PROCESSED"
+                ).order_by(Transaction.transdatetime.asc()).limit(processed_count - 5000).all()
+                for tx in oldest_processed:
+                    db.delete(tx)
+                db.commit()
+
+            await asyncio.sleep(random.uniform(1, 3))
 
     finally:
         db.close()
