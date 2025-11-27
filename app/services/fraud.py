@@ -62,6 +62,20 @@ def process_transaction(db: Session, tx_data):
     daily_trans_count = float(hist_daily_cnt) + 1
     daily_avg_amount = daily_amount_sum / daily_trans_count
 
+    query_recipient = text("""
+        SELECT COUNT(*) 
+        FROM transactions
+        WHERE cst_dim_id = :uid AND direction = :direction AND transdatetime < :cur
+    """)
+    hist_rec_cnt = db.execute(query_recipient, {
+        "uid": tx_data.cst_dim_id,
+        "direction": tx_data.direction,
+        "cur": current_time
+    }).scalar()
+
+    user_recipient_count = int(hist_rec_cnt) + 1
+    is_new_recipient = 1 if hist_rec_cnt == 0 else 0
+
     features = profile_dict.copy()
 
     features['amount'] = tx_data.amount
@@ -75,6 +89,8 @@ def process_transaction(db: Session, tx_data):
     features['daily_amount_sum'] = daily_amount_sum
     features['daily_trans_count'] = daily_trans_count
     features['daily_avg_amount'] = daily_avg_amount
+    features['user_recipient_count'] = float(user_recipient_count)
+    features['is_new_recipient'] = float(is_new_recipient)
 
     df_input = pd.DataFrame([features])
 

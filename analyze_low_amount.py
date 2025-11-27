@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 from catboost import CatBoostClassifier
+from train_model import prepare_features, build_feature_matrix
 
 DATA_PATH = "data/merged_dataset.csv"
 MODEL_PATH_STAGE1 = "models/fraud_model_stage1.cbm"
@@ -8,47 +9,11 @@ MODEL_PATH_STAGE2 = "models/fraud_model_stage2.cbm"
 THRESHOLDS_FILE = "models/thresholds.txt"
 
 
-def prepare_features(df: pd.DataFrame) -> pd.DataFrame:
-    df = df.copy()
-    df["transdatetime"] = pd.to_datetime(df["transdatetime"])
-    df["hour"] = df["transdatetime"].dt.hour
-    df["day_of_week"] = df["transdatetime"].dt.dayofweek
-    df = df.sort_values(["cst_dim_id", "transdatetime"])
-    df["transdate_dt"] = pd.to_datetime(df["transdate"])
-    daily_stats = df.groupby(["cst_dim_id", "transdate_dt"]).agg(
-        daily_amount_sum=("amount", "sum"),
-        daily_trans_count=("amount", "count"),
-    ).reset_index()
-    df = pd.merge(df, daily_stats, on=["cst_dim_id", "transdate_dt"], how="left")
-    df["daily_avg_amount"] = df["daily_amount_sum"] / df["daily_trans_count"]
-    df = df.sort_values(["cst_dim_id", "transdatetime"])
-
-    def calculate_velocity(group: pd.DataFrame) -> pd.DataFrame:
-        group = group.set_index("transdatetime").sort_index()
-        group["amount_last_10m"] = group["amount"].rolling(window="10min", closed="left").sum()
-        group["count_last_10m"] = group["amount"].rolling(window="10min", closed="left").count()
-        group = group.reset_index()
-        return group
-
-    df = df.groupby("cst_dim_id", group_keys=False).apply(calculate_velocity)
-    df["amount_last_10m"] = df["amount_last_10m"].fillna(0)
-    df["count_last_10m"] = df["count_last_10m"].fillna(0)
-    return df
-
-
 def analyze_low_amount():
     print("--- Loading Data ---")
     df = pd.read_csv(DATA_PATH)
     df = prepare_features(df)
-
-    exclude_cols = ["cst_dim_id", "transdate", "transdatetime", "target", "docno", "transdate_dt"]
-    feature_cols = [c for c in df.columns if c not in exclude_cols]
-    cat_features = [c for c in ["direction", "last_phone_model_categorical", "last_os_categorical"] if c in feature_cols]
-    for col in cat_features:
-        df[col] = df[col].fillna("Unknown").astype(str)
-
-    X = df[feature_cols]
-    y = df["target"].astype(int)
+    X, y, feature_cols, cat_features = build_feature_matrix(df)
 
     model1 = CatBoostClassifier()
     model1.load_model(MODEL_PATH_STAGE1)

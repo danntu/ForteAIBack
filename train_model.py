@@ -20,13 +20,13 @@ def prepare_features(df: pd.DataFrame) -> pd.DataFrame:
     df["day_of_week"] = df["transdatetime"].dt.dayofweek
     df = df.sort_values(["cst_dim_id", "transdatetime"])
     df["transdate_dt"] = pd.to_datetime(df["transdate"])
+
     daily_stats = df.groupby(["cst_dim_id", "transdate_dt"]).agg(
         daily_amount_sum=("amount", "sum"),
         daily_trans_count=("amount", "count"),
     ).reset_index()
     df = pd.merge(df, daily_stats, on=["cst_dim_id", "transdate_dt"], how="left")
     df["daily_avg_amount"] = df["daily_amount_sum"] / df["daily_trans_count"]
-    df = df.sort_values(["cst_dim_id", "transdatetime"])
 
     def calculate_velocity(group: pd.DataFrame) -> pd.DataFrame:
         group = group.set_index("transdatetime").sort_index()
@@ -35,9 +35,19 @@ def prepare_features(df: pd.DataFrame) -> pd.DataFrame:
         group = group.reset_index()
         return group
 
-    df = df.groupby("cst_dim_id", group_keys=False).apply(calculate_velocity)
+    groups = []
+    for _, g in df.groupby("cst_dim_id", sort=False):
+        groups.append(calculate_velocity(g))
+    df = pd.concat(groups, axis=0)
+
     df["amount_last_10m"] = df["amount_last_10m"].fillna(0)
     df["count_last_10m"] = df["count_last_10m"].fillna(0)
+
+    df = df.sort_values(["cst_dim_id", "transdatetime"])
+    if "direction" in df.columns:
+        df["user_recipient_count"] = df.groupby(["cst_dim_id", "direction"]).cumcount() + 1
+        df["is_new_recipient"] = (df["user_recipient_count"] == 1).astype(int)
+
     return df
 
 
@@ -119,7 +129,7 @@ def train_and_evaluate():
     y_stage2 = y_trainval[mask_stage1_trainval]
 
     if len(X_stage2) == 0:
-        print("Stage 1 отфильтровал все объекты, Stage 2 не будет обучен")
+        print("Stage 1 отфильтровал все объекты, Stage 2 обучить нельзя")
         return
 
     model2 = CatBoostClassifier(
