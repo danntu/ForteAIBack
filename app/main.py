@@ -485,7 +485,7 @@ async def simulate_transactions():
             )
             for tx in processing_txs:
                 status = random.choices(
-                    ["GREEN", "YELLOW", "RED"], weights=[0.8, 0.10, 0.05]
+                    ["GREEN", "YELLOW", "RED"], weights=[0.95, 0.01, 0.04]
                 )[0]
                 if status == "GREEN":
                     tx.target = 0
