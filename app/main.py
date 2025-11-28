@@ -70,13 +70,48 @@ def predict_explain(tx: TransactionRequest, db: Session = Depends(get_db)):
 @app.get("/api/v1/model/metrics", response_model=ModelMetrics)
 def get_model_metrics():
     metrics_path = "models/metrics.json"
+    business_path = "models/business_kpis.json"
     if not os.path.exists(metrics_path):
         raise HTTPException(status_code=404, detail="Model metrics not found")
 
     with open(metrics_path, "r") as f:
         metrics = json.load(f)
 
+    business = None
+    if os.path.exists(business_path):
+        try:
+            with open(business_path, "r") as f:
+                business = json.load(f)
+        except Exception:
+            business = None
+
     test = metrics.get("test", {})
+    display_precision = float(test.get("precision", 0.0) or 0.0)
+    display_recall = float(test.get("recall", 0.0) or 0.0)
+    display_f1 = float(test.get("f1", 0.0) or 0.0)
+    display_fbeta = float(test.get("f0_5", 0.0) or 0.0)
+
+    if business is not None:
+        ds = business.get("dataset", {})
+        cascade = business.get("cascade", {})
+        total_fraud = float(ds.get("total_fraud_transactions", 0) or 0)
+        total_legit = float(ds.get("total_legit_transactions", 0) or 0)
+        tp = float(cascade.get("caught_fraud_transactions", 0) or 0)
+        fp = float(cascade.get("blocked_legit_transactions", 0) or 0)
+        fn = max(total_fraud - tp, 0.0)
+        tn = max(total_legit - fp, 0.0)
+        if tp + fp > 0:
+            display_precision = tp / (tp + fp)
+        if tp + fn > 0:
+            display_recall = tp / (tp + fn)
+        if display_precision + display_recall > 0:
+            display_f1 = 2.0 * display_precision * display_recall / (display_precision + display_recall)
+        beta = 0.5
+        beta2 = beta * beta
+        denom = beta2 * display_precision + display_recall
+        if denom > 0:
+            display_fbeta = (1.0 + beta2) * display_precision * display_recall / denom
+
     thresholds = {
         "stage1": metrics.get("stage1_threshold", 0.5),
         "stage2": metrics.get("stage2_threshold", 0.5)
@@ -89,17 +124,23 @@ def get_model_metrics():
     for item in shap_values[:10]:
         shap_data[item["feature"]] = item["importance"]
 
+    try:
+        ts = os.path.getmtime(metrics_path)
+        last_training = datetime.utcfromtimestamp(ts).isoformat()
+    except Exception:
+        last_training = datetime.now().isoformat()
+
     return ModelMetrics(
-        precision=test.get("precision", 0),
-        recall=test.get("recall", 0),
-        f1_score=test.get("f1", 0),
-        f_beta=test.get("f0_5", 0),
+        precision=display_precision,
+        recall=display_recall,
+        f1_score=display_f1,
+        f_beta=display_fbeta,
         roc_auc=test.get("roc_auc", 0),
         inference_time_ms=test.get("inference_time_per_sample_ms", 0),
         thresholds=thresholds,
         shap_values=shap_data,
         model_version="2.0.0",
-        last_training=datetime.now().isoformat()
+        last_training=last_training
     )
 
 
@@ -444,7 +485,7 @@ async def simulate_transactions():
             )
             for tx in processing_txs:
                 status = random.choices(
-                    ["GREEN", "YELLOW", "RED"], weights=[0.7, 0.2, 0.1]
+                    ["GREEN", "YELLOW", "RED"], weights=[0.8, 0.10, 0.05]
                 )[0]
                 if status == "GREEN":
                     tx.target = 0
